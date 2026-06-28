@@ -5,57 +5,138 @@ import Luminare
 import SwiftUI
 import UniformTypeIdentifiers
 
+// MARK: - Tab Definition
+
+enum SettingsTab: LuminareTabItem, CaseIterable, Identifiable {
+    case general, ring, appearance, about
+
+    var id: Self { self }
+
+    var title: String {
+        switch self {
+        case .general: "General"
+        case .ring: "Ring"
+        case .appearance: "Appearance"
+        case .about: "About"
+        }
+    }
+
+    var image: Image {
+        switch self {
+        case .general: .init(systemName: "gearshape")
+        case .ring: .init(systemName: "circle.grid.cross")
+        case .appearance: .init(systemName: "paintpalette")
+        case .about: .init(systemName: "info.circle")
+        }
+    }
+}
+
+// MARK: - Settings View
+
 struct SettingsView: View {
     @Bindable var store: SliceStore
+    @State private var tab: SettingsTab = .ring
 
     init(store: SliceStore) { self._store = Bindable(store) }
 
     private let wedgeNames = ["Top", "Upper-right", "Lower-right", "Bottom", "Lower-left", "Upper-left"]
 
     var body: some View {
-        LuminarePane("Settings") {
-            LuminareSection(
-                "Hotkey",
-                "Hold this hotkey anywhere to summon the ring; release over a wedge to launch."
-            ) {
-                LuminareCompose("Summon ring (hold):") {
-                    KeyboardShortcuts.Recorder("", name: .summonRing)
-                }
+        LuminareDividedStack {
+            LuminareSidebar {
+                LuminareSidebarSection(selection: $tab, items: SettingsTab.allCases)
             }
 
-            LuminareSection("Wedges") {
-                ForEach(0..<SliceConfig.wedgeCount, id: \.self) { i in
-                    LuminareCompose(alignment: .center) {
-                        HStack(spacing: 6) {
-                            Button("Choose…") { chooseApp(for: i) }
-                                .buttonStyle(.luminareCompact)
-                            Button("Clear") { store.setSlot(nil, at: i) }
-                                .buttonStyle(.luminareCompact)
-                                .disabled(store.config.slots[i] == nil)
-                        }
-                    } label: {
-                        HStack(spacing: 8) {
-                            Group {
-                                if let icon = store.icon(at: i) {
-                                    Image(nsImage: icon)
-                                        .resizable()
-                                        .interpolation(.high)
-                                } else {
-                                    Image(systemName: "app.dashed")
-                                        .resizable()
-                                        .foregroundStyle(.secondary)
-                                }
+            LuminarePane(tab.title) {
+                switch tab {
+                case .general:
+                    placeholder("General settings coming soon.")
+                case .ring:
+                    ringContent
+                case .appearance:
+                    placeholder("Appearance settings coming soon.")
+                case .about:
+                    aboutContent
+                }
+            }
+            .luminarePaneLayout(.stacked)
+            .luminareTint(overridingWith: .accentColor)
+        }
+    }
+
+    // MARK: - Ring content (existing behavior preserved)
+
+    @ViewBuilder
+    private var ringContent: some View {
+        LuminareSection(
+            "Hotkey",
+            "Hold this hotkey anywhere to summon the ring; release over a wedge to launch."
+        ) {
+            LuminareCompose("Summon ring (hold):") {
+                KeyboardShortcuts.Recorder("", name: .summonRing)
+            }
+        }
+
+        LuminareSection("Wedges") {
+            ForEach(0..<SliceConfig.wedgeCount, id: \.self) { i in
+                LuminareCompose(alignment: .center) {
+                    HStack(spacing: 6) {
+                        Button("Choose…") { chooseApp(for: i) }
+                            .buttonStyle(.luminareCompact)
+                        Button("Clear") { store.setSlot(nil, at: i) }
+                            .buttonStyle(.luminareCompact)
+                            .disabled(store.config.slots[i] == nil)
+                    }
+                } label: {
+                    HStack(spacing: 8) {
+                        Group {
+                            if let icon = store.icon(at: i) {
+                                Image(nsImage: icon)
+                                    .resizable()
+                                    .interpolation(.high)
+                            } else {
+                                Image(systemName: "app.dashed")
+                                    .resizable()
+                                    .foregroundStyle(.secondary)
                             }
-                            .frame(width: 22, height: 22)
-                            Text(label(for: i))
                         }
+                        .frame(width: 22, height: 22)
+                        Text(label(for: i))
                     }
                 }
             }
         }
-        .luminarePaneLayout(.stacked)
-        .luminareTint(overridingWith: .accentColor)
     }
+
+    // MARK: - About content
+
+    @ViewBuilder
+    private var aboutContent: some View {
+        LuminareSection {
+            LuminareCompose("App") {
+                Text(Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as? String ?? "NemoLoop")
+                    .foregroundStyle(.secondary)
+            }
+            LuminareCompose("Version") {
+                Text(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—")
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    // MARK: - Placeholder
+
+    @ViewBuilder
+    private func placeholder(_ text: String) -> some View {
+        LuminareSection {
+            Text(text)
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.vertical, 4)
+        }
+    }
+
+    // MARK: - Helpers
 
     private func label(for i: Int) -> String {
         if let url = store.config.slots[i] {
