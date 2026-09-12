@@ -1,12 +1,16 @@
 // NemoLoop/Services/Toast/ToastView.swift
 import SwiftUI
 
-/// Black-capsule toast: SF Symbol icon (semantic color by kind) + single-line
-/// text. Fixed styling by design decision — deliberately NOT following the
-/// RingPalette themes (system-HUD convention, strong contrast in both modes).
-/// No Material anywhere: plain shape fill only.
+/// Paper-capsule toast: SF Symbol icon (semantic color by kind) + single-line
+/// text. Styled in the app's floating-surface language (same recipe as the
+/// menu-bar panel): RingPalette card stock, divider hairline, directional
+/// cast — it replaced the earlier system-HUD black capsule, which matched
+/// neither the ring's paper blades nor the settings window.
 struct ToastView: View {
     let service: ToastService
+    @Environment(\.colorScheme) private var scheme
+
+    private var palette: RingPalette { RingPalette.palette(for: scheme) }
 
     var body: some View {
         ZStack {
@@ -27,21 +31,15 @@ struct ToastView: View {
                 .symbolEffect(.bounce, value: toast)
             Text(toast.text)
                 .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(.white)
+                .foregroundStyle(.primary)
                 .lineLimit(1)
         }
         .padding(.horizontal, 18)
         .frame(height: 44)
         .fixedSize()
-        .background(.black.opacity(0.85))
-        .clipShape(Capsule())
-        // Light catches the top edge: a brighter upper stroke over a near-
-        // invisible lower one reads as a lit capsule, not a flat outline.
-        .overlay(Capsule().strokeBorder(
-            LinearGradient(colors: [.white.opacity(0.28), .white.opacity(0.06)],
-                           startPoint: .top, endPoint: .bottom),
-            lineWidth: 0.5))
-        .shadow(color: .black.opacity(0.4), radius: 14, y: 7)
+        .background(Capsule().fill(palette.glassTint))
+        .overlay(Capsule().strokeBorder(palette.dividerColor, lineWidth: 1))
+        .shadow(color: palette.bladeCastColor, radius: 10, y: 5)
     }
 
     private func icon(_ kind: ToastKind) -> String {
@@ -55,10 +53,10 @@ struct ToastView: View {
     private func iconColor(_ kind: ToastKind) -> Color {
         switch kind {
         case .success: .green
-        // System red sits too dark on the black fill (r1.0 g0.23 b0.19);
-        // this lift keeps the error glyph readable at HUD contrast.
-        case .error: Color(red: 1.0, green: 0.42, blue: 0.40)
-        case .info: .white.opacity(0.7)
+        // System red sits dark on the charcoal stock; lift it there only —
+        // on the light paper stock system red reads fine.
+        case .error: scheme == .dark ? Color(red: 1.0, green: 0.42, blue: 0.40) : .red
+        case .info: .secondary
         }
     }
 }

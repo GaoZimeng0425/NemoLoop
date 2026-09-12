@@ -46,6 +46,7 @@ enum RenderCheckBootstrap {
     static let appSources = [
         "NemoLoop/Services/Toast/ToastService.swift",
         "NemoLoop/Services/Toast/ToastView.swift",
+        "NemoLoop/Ring/RingTheme.swift",
     ]
 
     static func buildAndRun() -> Int32 {
@@ -109,11 +110,13 @@ enum Harness {
     }
 
     /// Renders one shown toast over a transparent canvas; 60s durations so no
-    /// dismiss can fire mid-render.
-    static func render(_ kind: ToastKind, _ text: String) -> NSBitmapImageRep {
+    /// dismiss can fire mid-render. The paper capsule follows RingPalette via
+    /// colorScheme, so each kind renders under BOTH schemes.
+    static func render(_ kind: ToastKind, _ text: String, scheme: ColorScheme) -> NSBitmapImageRep {
         let service = ToastService(toastDuration: 60, errorDuration: 60, fadeDuration: 60)
         service.show(kind, text)
         let view = ToastView(service: service)
+            .environment(\.colorScheme, scheme)
             .frame(width: 480, height: 60)
         let renderer = ImageRenderer(content: view)
         renderer.scale = Double(scale)
@@ -122,8 +125,8 @@ enum Harness {
     }
 
     /// RGBA pixel stats over the whole bitmap.
-    static func stats(_ rep: NSBitmapImageRep) -> (alphaOn: Int, black: Int, saturated: Int, bright: Int) {
-        var alphaOn = 0, black = 0, saturated = 0, bright = 0
+    static func stats(_ rep: NSBitmapImageRep) -> (alphaOn: Int, dark: Int, saturated: Int, bright: Int) {
+        var alphaOn = 0, dark = 0, saturated = 0, bright = 0
         for y in 0..<rep.pixelsHigh {
             for x in 0..<rep.pixelsWide {
                 guard let c = rep.colorAt(x: x, y: y) else { continue }
@@ -131,12 +134,12 @@ enum Harness {
                 let mx = max(r, g, b), mn = min(r, g, b)
                 let lum = 0.299 * r + 0.587 * g + 0.114 * b
                 if a > 0.8 { alphaOn += 1 }
-                if a > 0.8 && lum < 0.30 { black += 1 }
+                if a > 0.8 && lum < 0.30 { dark += 1 }
                 if a > 0.8 && (mx - mn) > 0.35 && mx > 0.3 { saturated += 1 }
                 if a > 0.8 && lum > 0.80 { bright += 1 }
             }
         }
-        return (alphaOn, black, saturated, bright)
+        return (alphaOn, dark, saturated, bright)
     }
 
     static func run() {
@@ -154,27 +157,46 @@ enum Harness {
             (.error, "OCR failed: timeout", "error"),
             (.info, "No text recognized", "info"),
         ]
-        var rows: [NSImage] = []
-        for (kind, text, label) in kinds {
-            let rep = render(kind, text)
-            let (a, k, s, br) = stats(rep)
-            check("\(label)-capsule-present", a > 2000, "alphaOn=\(a)")
-            check("\(label)-fill-black", k > a * 7 / 10, "black=\(k)/\(a)")
-            if kind != .info {
-                check("\(label)-icon-colored", s > 30, "saturated=\(s)")
+        // Light: paper-white stock with dark text; dark: warm charcoal with
+        // bright text. Fill must be stock-dominant, text must CONTRAST the
+        // stock (dark-on-paper / bright-on-charcoal).
+        var lightRows: [NSImage] = [], darkRows: [NSImage] = []
+        for scheme in [ColorScheme.light, .dark] {
+            let tag = scheme == .light ? "light" : "dark"
+            for (kind, text, label) in kinds {
+                let rep = render(kind, text, scheme: scheme)
+                let (a, k, s, br) = stats(rep)
+                check("\(tag)-\(label)-capsule-present", a > 2000, "alphaOn=\(a)")
+                if scheme == .light {
+                    check("\(tag)-\(label)-fill-paper-stock", br > a * 7 / 10, "bright=\(br)/\(a)")
+                    check("\(tag)-\(label)-text-renders", k > 150, "dark=\(k)")
+                } else {
+                    check("\(tag)-\(label)-fill-charcoal-stock", k > a * 7 / 10, "dark=\(k)/\(a)")
+                    check("\(tag)-\(label)-text-renders", br > 150, "bright=\(br)")
+                }
+                if kind != .info {
+                    check("\(tag)-\(label)-icon-colored", s > 30, "saturated=\(s)")
+                }
+                let image = NSImage(cgImage: rep.cgImage!, size: rep.size)
+                if scheme == .light { lightRows.append(image) } else { darkRows.append(image) }
             }
-            check("\(label)-text-bright", br > 200, "bright=\(br)")
-            rows.append(NSImage(cgImage: rep.cgImage!, size: rep.size))
         }
 
-        // Compose the PNG artifact (the three rows on a dark stand-in).
-        let compose = VStack(spacing: 12) {
-            ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
-                Image(nsImage: row).resizable().frame(width: 480, height: 60)
+        // Compose the PNG artifact: light row over a light stand-in wallpaper,
+        // dark row over a dark one — both stocks at their realistic contrast.
+        func section(_ rows: [NSImage], _ wallpaper: Color) -> some View {
+            VStack(spacing: 12) {
+                ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+                    Image(nsImage: row).resizable().frame(width: 480, height: 60)
+                }
             }
+            .padding(20)
+            .background(wallpaper)
         }
-        .padding(20)
-        .background(Color(white: 0.10))
+        let compose = VStack(spacing: 0) {
+            section(lightRows, Color(white: 0.72))
+            section(darkRows, Color(white: 0.10))
+        }
         let cr = ImageRenderer(content: compose)
         cr.scale = Double(scale)
         let data = cr.nsImage!.tiffRepresentation!

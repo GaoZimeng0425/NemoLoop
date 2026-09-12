@@ -34,7 +34,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         gamepad.start()
         self.gamepadService = gamepad
 
-        let toast = ToastWindowController(service: .shared)
+        let toast = ToastWindowController(service: .shared, appearanceStore: appearanceStore)
         self.toastWindowController = toast
 
         let controller = MenuBarPanelController(
@@ -64,10 +64,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 OcrSessionController.shared.handleOcrRequested()
             }
         }
-        // Verification affordance: pop one error toast 2s after launch.
+        // Verification affordance: cycle one toast of each kind after launch
+        // (staggered so each replaces the previous in place).
         if CommandLine.arguments.contains("--toast-test") {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
-                ToastService.shared.show(.error, "Toast test: mouse screen, bottom center")
+            let kinds: [(ToastKind, String)] = [
+                (.success, "Snipped to clipboard"),
+                (.error, "OCR failed: timeout"),
+                (.info, "No text recognized"),
+            ]
+            for (i, kind) in kinds.enumerated() {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2 + Double(i) * 2.5) {
+                    ToastService.shared.show(kind.0, kind.1)
+                }
             }
         }
     }

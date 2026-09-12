@@ -10,11 +10,13 @@ import SwiftUI
 @MainActor
 final class ToastWindowController {
     private let service: ToastService
+    private let appearanceStore: AppearanceStore
     private var panel: NSPanel?
     private var host: NSHostingView<ToastView>?
 
-    init(service: ToastService) {
+    init(service: ToastService, appearanceStore: AppearanceStore) {
         self.service = service
+        self.appearanceStore = appearanceStore
         observe()
     }
 
@@ -65,6 +67,9 @@ final class ToastWindowController {
             panel.isMovable = false
             panel.collectionBehavior = [.canJoinAllSpaces, .stationary,
                                         .ignoresCycle, .fullScreenAuxiliary]
+            // Theme BEFORE hosting — SwiftUI's colorScheme (and so RingPalette
+            // inside ToastView) derives from the panel's effective appearance.
+            panel.appearance = appearanceStore.appearance.nsAppearance
             let host = NSHostingView(rootView: ToastView(service: service))
             host.wantsLayer = true
             host.layer?.backgroundColor = .clear
@@ -72,6 +77,9 @@ final class ToastWindowController {
             self.panel = panel
             self.host = host
         }
+        // Re-read every show: a theme switch between toasts re-skins the next
+        // capsule without rebuilding the panel.
+        panel?.appearance = appearanceStore.appearance.nsAppearance
         // Re-measure on every show: the capsule sizes to its content.
         guard let host, let panel else { return }
         host.layoutSubtreeIfNeeded()
