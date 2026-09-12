@@ -19,6 +19,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         _ = LogService.shared   // bootstrap the file logger before anything logs
         NSApp.setActivationPolicy(.accessory)
+        // The OCR result panel themes itself from the ring's three-tier choice.
+        OcrSessionController.shared.panelAppearance = { [appearanceStore] in
+            appearanceStore.appearance.nsAppearance
+        }
         let summoner = RingSummoner(store: sliceStore,
                                     runningApps: runningAppsService,
                                     controller: ringController,

@@ -27,6 +27,7 @@ enum RenderCheckBootstrap {
     static let appSources = [
         "NemoLoop/Services/Ocr/OcrResultPanel.swift",
         "NemoLoop/Services/Ocr/OcrTextProcessor.swift",
+        "NemoLoop/Ring/RingTheme.swift",
     ]
 
     static func buildAndRun() -> Int32 {
@@ -100,7 +101,7 @@ enum Harness {
     /// ImageRenderer: on this OS ImageRenderer leaves ScrollView content
     /// blank (verified with a minimal probe — plain VStack renders, any
     /// ScrollView doesn't), and the row list lives inside a ScrollView.
-    static func renderPanel() -> NSBitmapImageRep {
+    static func renderPanel(scheme: ColorScheme) -> NSBitmapImageRep {
         let size = NSSize(width: 320, height: OcrResultView.height(for: rows.count) + 64)
         let content = OcrResultView(model: OcrResultModel(rows: rows)) {}
             .frame(width: size.width, height: size.height)
@@ -108,9 +109,9 @@ enum Harness {
             // back flat; pin the same system blue the real app renders with.
             .tint(Color.blue)
         let host = NSHostingView(rootView: content)
-        // Pin a light appearance: the harness binary has no bundle/Info.plist,
-        // so the system resolves dark for it and every material renders dark.
-        host.appearance = NSAppearance(named: .aqua)
+        // The panel stock follows RingPalette via colorScheme, which derives
+        // from the host's appearance — render BOTH stocks (aqua/darkAqua).
+        host.appearance = NSAppearance(named: scheme == .light ? .aqua : .darkAqua)
         let window = NSWindow(contentRect: NSRect(origin: .zero, size: size),
                               styleMask: [.borderless], backing: .buffered, defer: false)
         window.contentView = host
@@ -123,40 +124,47 @@ enum Harness {
     }
 
     static func run() {
-        let rep = renderPanel()
+        var sectionImages: [(ColorScheme, NSImage)] = []
+        for scheme in [ColorScheme.light, .dark] {
+            let tag = scheme == .light ? "light" : "dark"
+            let rep = renderPanel(scheme: scheme)
 
-        // Pixel stats over the panel bitmap. The content-row assertion is
-        // scoped to the ScrollView band (below header, above footer) so it
-        // cannot pass on header/footer text alone.
-        var materialBright = 0, textDark = 0, accentBlue = 0, contentDark = 0, total = 0
-        for y in 0..<rep.pixelsHigh {
-            for x in 0..<rep.pixelsWide {
-                guard let c = rep.colorAt(x: x, y: y) else { continue }
-                total += 1
-                let a = c.alphaComponent, r = c.redComponent, g = c.greenComponent, b = c.blueComponent
-                let mx = max(r, g, b), mn = min(r, g, b)
-                let lum = 0.299 * r + 0.587 * g + 0.114 * b
-                if a > 0.5 && lum > 0.80 { materialBright += 1 }
-                if a > 0.5 && lum < 0.30 {
-                    textDark += 1
-                    if y > 40 && y < rep.pixelsHigh - 30 { contentDark += 1 }
+            // Pixel stats over the panel bitmap. The content-row assertion is
+            // scoped to the ScrollView band (below header, above footer) so it
+            // cannot pass on header/footer text alone.
+            var stockPixels = 0, contentText = 0, accentBlue = 0, total = 0
+            for y in 0..<rep.pixelsHigh {
+                for x in 0..<rep.pixelsWide {
+                    guard let c = rep.colorAt(x: x, y: y) else { continue }
+                    total += 1
+                    let a = c.alphaComponent, r = c.redComponent, g = c.greenComponent, b = c.blueComponent
+                    let mx = max(r, g, b), mn = min(r, g, b)
+                    let lum = 0.299 * r + 0.587 * g + 0.114 * b
+                    let stock = scheme == .light ? lum > 0.80 : lum < 0.25
+                    if a > 0.5 && stock { stockPixels += 1 }
+                    let text = scheme == .light ? lum < 0.30 : lum > 0.70
+                    if a > 0.5 && text, y > 40, y < rep.pixelsHigh - 30 { contentText += 1 }
+                    if a > 0.5 && (mx - mn) > 0.30 && b > r + 0.15 && b > g + 0.15 && b > 0.5 { accentBlue += 1 }
                 }
-                if a > 0.5 && (mx - mn) > 0.30 && b > r + 0.15 && b > g + 0.15 && b > 0.5 { accentBlue += 1 }
             }
+
+            check("\(tag)-stock-renders", stockPixels > total * 6 / 10,
+                  "stock=\(stockPixels)/\(total)")
+            check("\(tag)-content-rows-render", contentText > 120, "contentText=\(contentText)")
+            check("\(tag)-checkmark-accent-blue", accentBlue > 10, "blue=\(accentBlue)")
+            sectionImages.append((scheme, NSImage(cgImage: rep.cgImage!, size: rep.size)))
         }
 
-        check("material-renders", materialBright > total * 3 / 10,
-              "bright=\(materialBright)/\(total)")
-        check("content-rows-render", contentDark > 120, "contentDark=\(contentDark)")
-        check("checkmark-accent-blue", accentBlue > 10, "blue=\(accentBlue)")
-
-        // Compose the PNG artifact over a dark stand-in so the translucent
-        // material is visible in review.
-        let compose = Image(nsImage: NSImage(cgImage: rep.cgImage!, size: rep.size))
-            .resizable()
-            .frame(width: rep.size.width, height: rep.size.height)
-            .padding(24)
-            .background(Color(white: 0.10))
+        // Compose the PNG artifact: the paper panel over a mid-dark stand-in
+        // so both stocks and their hairlines stay visible in review.
+        let compose = VStack(spacing: 16) {
+            ForEach(Array(sectionImages.enumerated()), id: \.offset) { _, entry in
+                Image(nsImage: entry.1).resizable()
+                    .frame(width: entry.1.size.width, height: entry.1.size.height)
+                    .padding(24)
+                    .background(Color(white: entry.0 == .light ? 0.55 : 0.10))
+            }
+        }
         let cr = ImageRenderer(content: compose)
         cr.scale = Double(scale)
         let data = cr.nsImage!.tiffRepresentation!

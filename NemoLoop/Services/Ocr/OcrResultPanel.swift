@@ -14,7 +14,8 @@ final class OcrResultPanel: NSPanel {
         var onClose: (() -> Void)?
     }
 
-    init(rows: [OcrResultModel.Row], near rect: CGRect, screen: NSScreen) {
+    init(rows: [OcrResultModel.Row], near rect: CGRect, screen: NSScreen,
+         appearance: NSAppearance?) {
         let model = OcrResultModel(rows: rows)
         let box = CloseBox()
         let content = OcrResultView(model: model) { box.onClose?() }
@@ -33,6 +34,9 @@ final class OcrResultPanel: NSPanel {
         isFloatingPanel = true
         hidesOnDeactivate = false
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        // Theme BEFORE hosting — SwiftUI's colorScheme (and so RingPalette
+        // inside the view) derives from the panel's effective appearance.
+        self.appearance = appearance
         // Drag from any non-interactive chrome area (header, dividers, footer).
         isMovableByWindowBackground = true
         minSize = NSSize(width: 260, height: 140)
@@ -102,6 +106,9 @@ final class OcrResultModel {
 struct OcrResultView: View {
     @Bindable var model: OcrResultModel
     var onClose: () -> Void
+    @Environment(\.colorScheme) private var scheme
+
+    private var palette: RingPalette { RingPalette.palette(for: scheme) }
 
     @State private var justCopied = false
     @State private var hoveredRowID: Int?
@@ -115,7 +122,7 @@ struct OcrResultView: View {
     var body: some View {
         VStack(spacing: 0) {
             header
-            Divider().opacity(0.5)
+            Rectangle().fill(palette.dividerColor).frame(height: 1)
             ScrollView {
                 VStack(spacing: 2) {
                     ForEach(model.rows) { row in
@@ -134,17 +141,14 @@ struct OcrResultView: View {
                 }
                 .padding(.vertical, 4)
             }
-            Divider().opacity(0.5)
+            Rectangle().fill(palette.dividerColor).frame(height: 1)
             footer
         }
         .frame(minWidth: 260, minHeight: 140)
         .background(RoundedRectangle(cornerRadius: 14, style: .continuous)
-            .fill(.regularMaterial))
-        // Light catches the top edge: a brighter upper stroke over a near-
-        // invisible lower one reads as a lit material, not a flat outline.
+            .fill(palette.glassTint))
         .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
-            .strokeBorder(LinearGradient(colors: [.white.opacity(0.16), .white.opacity(0.04)],
-                                          startPoint: .top, endPoint: .bottom)))
+            .strokeBorder(palette.dividerColor, lineWidth: 1))
     }
 
     /// The drag affordance: grip + title live on window-background area, so
@@ -164,7 +168,7 @@ struct OcrResultView: View {
                 .foregroundStyle(.secondary)
                 .padding(.horizontal, 6)
                 .padding(.vertical, 2)
-                .background(Capsule().fill(Color.primary.opacity(0.06)))
+                .background(Capsule().fill(palette.emptyFill))
             Spacer()
             HeaderIconButton(icon: justCopied ? "checkmark" : "doc.on.doc",
                              tint: justCopied ? .green : .secondary,
@@ -243,6 +247,7 @@ private struct HeaderIconButton: View {
 private struct OcrResultRowView: View {
     @Binding var row: OcrResultModel.Row
     var isHovered: Bool
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         HStack(alignment: .top, spacing: 8) {
@@ -276,7 +281,7 @@ private struct OcrResultRowView: View {
         .background {
             if isHovered {
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(Color.primary.opacity(0.05))
+                    .fill(RingPalette.palette(for: scheme).baseFill)
             }
         }
         .contentShape(Rectangle())
