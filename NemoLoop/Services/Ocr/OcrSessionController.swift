@@ -20,6 +20,10 @@ final class OcrSessionController {
     private var selectionPanel: OcrSelectionPanel?
     private var permissionPanel: OcrPermissionPanel?
     private var resultPanel: OcrResultPanel?
+    /// Panel appearance from the app's three-tier ring theme — wired by
+    /// AppDelegate at launch (this controller is a shared singleton and
+    /// otherwise can't reach the store).
+    var panelAppearance: () -> NSAppearance? = { nil }
 
     func handleOcrRequested() {
         handleRequested(mode: .ocr)
@@ -156,7 +160,8 @@ final class OcrSessionController {
 
     private func showResult(rows: [OcrResultModel.Row], near rect: CGRect, screen: NSScreen) {
         resultPanel?.close()
-        let panel = OcrResultPanel(rows: rows, near: rect, screen: screen)
+        let panel = OcrResultPanel(rows: rows, near: rect, screen: screen,
+                                   appearance: panelAppearance())
         panel.present()
         resultPanel = panel
     }
