@@ -418,7 +418,6 @@ All reference projects are located at `/Users/gaozimeng/Learn/macOS/`. Check the
 - One-click build: `./build.sh`, auto Archive → export .app → generate DMG
 - Output: `build/NemoNotch.dmg`
 - Supporting files: `ExportOptions.plist` (export config), `build.sh` (build script)
-- Currently skips signing (`CODE_SIGN_IDENTITY="-"`), configure signing and notarization for official distribution
 
 ### Release Process
 
@@ -429,3 +428,10 @@ When the user says "release":
 3. Push tag to origin: `git push origin <tag>`
 4. GitHub Actions auto-builds and publishes DMG to Releases (workflow: `.github/workflows/release.yml`)
 5. Build status: `https://github.com/GaoZimeng0425/NemoNotch/actions`
+
+## 共用工具包 `.kit/`
+
+- 签名、装机、提交检查和 AI 护栏来自 `macos-playbook/kit`,各 Mac 项目共用。不在这里手改,用那边的 `kit.sh sync` 更新;本项目的差异写在 `kit.conf`。
+- 签名只走 `.kit/sign.sh`,装机只走 `.kit/install-app.sh`:统一的苹果开发证书,签名失败就停,不换别的证书。
+- 本机 `build.sh` 出的 DMG 只给自己用:签名里带个人邮箱,不要发给别人。
+- 编码标准见 `.kit/CODING_STANDARDS.md`;与本文件冲突时以本文件为准。
